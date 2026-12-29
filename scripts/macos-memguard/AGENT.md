@@ -1,4 +1,4 @@
-# MemGuard 1.3 auf macOS
+# MemGuard 1.4 auf macOS
 
 Das Dashboard lauscht auf 127.0.0.1:8765. Die Ansichten /#usage und /#apps funktionieren bei laufendem Dashboard. Die automatische Überwachung bleibt separat konfiguriert.
 
@@ -30,7 +30,23 @@ MemGuard liest lastSub aus ~/.config/ai-usage-deck/state.json. Die Webseite lies
 
 Schlüsselbund-Abfragen prüfen nur bekannte Dienstnamen für das aktuelle Benutzerkonto. Die Umgebungsprüfung erfasst nur bekannte Variablennamen im Dashboard-Prozess. Andere Tresore und Projektdateien bleiben unberührt. Keine Aussage über die Gültigkeit oder die Vollständigkeit des Inventars.
 
+## Microsoft 365 Copilot
+
+Die optionale Datei `~/Library/Application Support/MemGuard/copilot.json` enthält tenant (Tenant-GUID), subscription (Azure-Abonnement-GUID) und upn (Konto in Kleinschreibung). Nur für den Benutzer lesbar halten. Der lokale Schlüssel snapshot ist für datierte Ablesungen aus dem Admin Center vorgesehen. Bei einem Kontowechsel eine neue Konfiguration ohne alte Ablesungen verwenden. Keine Zugangsdaten eintragen.
+
+Der lokale Server fragt nach dem Start und eine Stunde nach jeder abgeschlossenen Messung erneut ab. Die Webseite liest den Stand jede Minute. Ohne laufenden Server oder bei schlafendem Mac gibt es keine Hintergrundmessung. Im Cache bleiben nur das konfigurierte Konto, die Zuordnung zum Tenant und die verdichteten Werte. Die CLI und der eingeschränkte SSH-Modus liefern mit usage auch die Copilot-Kennzahlen.
+
+* Die Lizenz kommt über die explizit ausgewählte Azure-CLI-Subscription aus subscribedSkus und me/licenseDetails. MemGuard überprüft Tenant und Konto vor den Graph-Abfragen.
+* Der [Nutzungsbericht D28](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/admin-settings/reports/copilotreportroot-getmicrosoft365copilotusageuserdetail) braucht Reports.Read.All. Delegiert ist zusätzlich eine unterstützte Rolle erforderlich, etwa Reports Reader. Bei anonymisierten oder uneindeutigen Zeilen bleibt der alte Stand sichtbar.
+* Der [monatliche Credit-Bericht](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/admin-settings/cost-management/costmanagementfundingusagerecord-list) braucht CopilotCostManagement-Reports.Read.All. Die Beta-API ist experimentell. Die Summe umfasst prepaid, overage und nonBillable. Die Monatsgrenze ist UTC. Der Bericht liefert keine Preise. Dollarwerte werden nur mit Datum der manuellen Ablesung dargestellt.
+* Ohne clientId fragt der Dienst beide Berichte mit dem vorhandenen delegierten Token ab. Für unbeaufsichtigte Berichtsabfragen kann eine eigene Single-Tenant-App mit den beiden genannten Anwendungsberechtigungen und Administratorzustimmung verwendet werden. Dazu clientId in copilot.json und einen generischen Schlüsselbundeintrag mit Dienst memguard-copilot und der Client-ID als Account hinterlegen. Der Dienst fordert dann ein App-Token bei Microsoft an. Die Lizenzabfrage bleibt separat an die Azure CLI gebunden. MemGuard vergibt keine Rechte und erstellt keine App.
+* Fehler werden je Datenquelle angezeigt. Nach der Einrichtung muss die Anzeige für Nutzung und Credits jeweils Graph als Quelle ausweisen. Zeitraum und Werte mit dem Admin Center abgleichen.
+
 ## Offen
+
+- [ ] P1 · Tenant-Admin · Anwendungsberechtigungen und Zugang für die Berichte prüfen und bei Bedarf freigeben.
+- [ ] P1 · Betreiber · Beide Graph-Berichte nach Freigabe mit dem Admin Center abgleichen.
+
 
 - [ ] P1 · Betreiber · Vor externer Nutzung Agent, SSH-Schlüssel und Netzwerkweg festlegen.
 - [ ] P1 · Betreiber · Lokale macOS-Freigabe an einem entbehrlichen Programm und den externen Zugang separat abnehmen.

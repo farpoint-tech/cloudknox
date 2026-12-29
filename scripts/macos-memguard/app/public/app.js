@@ -267,7 +267,8 @@ async function loadUsage(){
   const cards=$('#quota-list'),keys=$('#key-list');
   $('#read-usage').disabled=true;
   try {
-    const {rows,warning}=await api('/api/usage');
+    const {rows,warning,copilot}=await api('/api/usage');
+    renderCopilot(copilot);
     text('#usage-note',warning||'Verbrauch laut Stream Deck. Stand je Anbieter in Ortszeit. MemGuard liest den lokalen Speicher jede Minute. Messungen über eine Stunde sind markiert.');
     cards.replaceChildren();keys.replaceChildren();
     for(const r of rows){
@@ -278,7 +279,8 @@ async function loadUsage(){
         ].join(' / ')),element('small','footnote',r.billing?'Kostenabfrage im Deck aktiviert':'Keine API-Kosten gemeldet'));
         keys.append(row);
       }
-      if(!r.at&&!r.windows.length&& !['Gemini','Devin'].includes(r.name))continue;
+      if(copilot&&r.name==='Microsoft 365 Copilot')continue;
+    if(!r.at&&!r.windows.length&& !['Gemini','Devin'].includes(r.name))continue;
       const card=element('div','quota');
       const old=!r.at||Date.now()-Date.parse(r.at)>3600000;
       card.append(element('h3','',r.name),element('p','footnote',r.plan||'Tarif unbekannt'));
@@ -295,7 +297,7 @@ async function loadUsage(){
       card.append(element('p',old?'footnote attention':'footnote',r.at?(old?'Älter als 1 h · ':'Stand ')+localTime(r.at):'Keine Messung'));
       cards.append(card);
     }
-  }catch(e){cards.replaceChildren();keys.replaceChildren();text('#usage-note','Abruf fehlgeschlagen. '+e.message);}
+  }catch(e){renderCopilot(null);cards.replaceChildren();keys.replaceChildren();text('#usage-note','Abruf fehlgeschlagen. '+e.message);}
   finally{$('#read-usage').disabled=false;}
 }
 $('#read-usage').onclick=loadUsage;
@@ -306,3 +308,37 @@ function linkedTab(){
 }
 window.addEventListener('hashchange',linkedTab);
 linkedTab();
+
+function renderCopilot(data){
+  $('#m365').hidden=!data;
+  if(!data)return;
+  const {license:l,activity:a,funding:f,billing:b}=data;
+  const date=d=>d?d.split('-').reverse().join('.'):'—';
+  const dollars=n=>Number.isFinite(n)?n.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' USD':'—';
+  const status=$('#mg-status'),metrics=$('#mg-metrics');
+  status.replaceChildren();metrics.replaceChildren();
+  text('#mg-license',l?.at?(l.assigned?'Lizenz aktiv':'Nicht zugewiesen')+' · '+l.used+'/'+l.enabled+' belegt':'Lizenzstatus offen');
+  const metric=(label,value,note)=>{
+    const box=element('div');
+    box.append(element('span','',label),element('strong','',value??'—'),element('small','',note));
+    metrics.append(box);
+  };
+  const period=a?.date?'D28 · '+date(a.date):'28 Tage';
+  const stamp=b?.date?'Stand '+date(b.date):'Keine Ablesung';
+  metric('Prompts · 28 Tage',a?.prompts,period);
+  metric('Aktive Tage',a?.days==null?'—':a.days+' / 28',period);
+  metric('Letzte Nutzung',date(a?.last),'UTC');
+  metric('Copilot Credits',f?.credits?.toLocaleString('de-DE',{maximumFractionDigits:6}),f?.month?'Mandant · '+f.month:'Mandant');
+  metric('Zusatzkosten',dollars(b?.cost),stamp);
+  metric('Cowork-Limit',dollars(b?.cowork),stamp);
+  const note=(msg,warn=false)=>status.append(element('p',warn?'attention':'',msg));
+  if(data.error)note(data.error,true);
+  if(data.pending)note('Microsoft Graph wird abgefragt …');
+  if(data.checked)note('Letzter Abrufversuch '+localTime(data.checked));
+  for(const [title,part,right] of [['Lizenz',l,'Lizenzzugriff'],['Nutzung',a,'Reports.Read.All'],['Credits (Beta)',f,'CopilotCostManagement-Reports.Read.All']]){
+    const source=part?.source==='Graph'?'Graph · '+localTime(part.at):part?.date?'Admin Center · '+date(part.date):'Keine Messung';
+    const problem=part?.error?' · '+part.error+(part.error==='HTTP 403'?' · '+right+' prüfen':''):'';
+    note(title+' · '+source+problem,Boolean(part?.error));
+  }
+  if(b)note('USD-Werte · Admin Center · '+stamp+' · manuell abgelesen');
+}

@@ -1,3 +1,4 @@
+import {watchCopilot} from './copilot.mjs';
 import {apps,control} from './controls.mjs';
 import {usage} from './usage.mjs';
 import http from 'node:http';
@@ -16,6 +17,7 @@ const hash = text => createHash('sha256').update(text).digest('hex');
 const version = dashboardVersion;
 const errorText = error => error.message.split('\n')[0];
 export async function createApp({home=homedir(), port=0, sampleCommand=command, testMode=false, signalProcess=process.kill, fetchImpl=fetch}={}) {
+  const copilot=testMode?null:watchCopilot(home);
   const userConfig = join(home,'Library/Application Support/MemGuard/config.json');
   const systemConfig = '/Library/Application Support/MemGuard/config.json';
   const logDir = join(home,'Library/Logs/MemGuard');
@@ -164,7 +166,7 @@ export async function createApp({home=homedir(), port=0, sampleCommand=command, 
         if(path in files) return send(res,200,await readFile(join(here,'public',files[path])) ,path==='/'?'text/html':path.endsWith('js')?'text/javascript':'text/css');
         if(path==='/api/session') return send(res,200,{token,version});
         if(path==='/api/apps') return send(res,200,{apps:await apps(sampleCommand)});
-        if(path==='/api/usage') return send(res,200,await usage(home,testMode?async()=>'unbekannt':undefined,testMode?{}:process.env));
+        if(path==='/api/usage') return send(res,200,{...await usage(home,testMode?async()=>'unbekannt':undefined,testMode?{}:process.env),copilot:copilot?.current()});
         if(path==='/api/status') return send(res,200,await getSample());
         if(path==='/api/log') return send(res,200,{text:await logTail()});
         if(path==='/api/proposal') {
@@ -311,7 +313,7 @@ export async function createApp({home=homedir(), port=0, sampleCommand=command, 
   });
   server.requestTimeout=10000; server.headersTimeout=10000;
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
-  return {server,url:`http://127.0.0.1:${server.address().port}`,close:async()=>{if(monitor) monitor.kill('SIGTERM');await new Promise(resolve=>server.close(resolve));}};
+  return {server,url:`http://127.0.0.1:${server.address().port}`,close:async()=>{copilot?.stop();if(monitor) monitor.kill('SIGTERM');await new Promise(resolve=>server.close(resolve));}};
 }
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   const port=Number(process.env.MEMGUARD_PORT || 0);

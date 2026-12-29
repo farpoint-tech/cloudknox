@@ -16,7 +16,7 @@ cp -R "$ROOT/src" "$ROOT/pkg" "$STAGE/MemGuard/"
 cp -R "$ROOT/native" "$STAGE/MemGuard/"
 mkdir -p "$STAGE/MemGuard/dist"
 /usr/bin/ditto --norsrc "${MEMGUARD_APP_OUTPUT:-$ROOT/dist/MemGuard.app}" "$STAGE/MemGuard/dist/MemGuard.app"
-for file in package.json server.mjs controls.mjs usage.mjs memguardctl.mjs core.mjs open-dashboard.mjs public test; do
+for file in package.json server.mjs controls.mjs copilot.mjs usage.mjs memguardctl.mjs core.mjs open-dashboard.mjs public test; do
   cp -R "$ROOT/app/$file" "$STAGE/MemGuard/app/$file"
 done
 chmod +x "$STAGE/MemGuard/MemGuard.command"
