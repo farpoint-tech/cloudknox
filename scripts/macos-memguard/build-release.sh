@@ -9,14 +9,14 @@ VERSION=$(awk -F'"' '/^VERSION=/{print $2}' "$ROOT/src/memguard")
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/MemGuard/app" "$ROOT/dist"
-for file in MemGuard.command README.md REVIEW.md DEVELOPMENT.md CONCEPT.md BACKLOG.md install.sh uninstall.sh build-pkg.sh build-release.sh build-app.sh; do
+for file in MemGuard.command AGENT.md README.md REVIEW.md DEVELOPMENT.md CONCEPT.md BACKLOG.md install.sh uninstall.sh build-pkg.sh build-release.sh build-app.sh; do
   cp "$ROOT/$file" "$STAGE/MemGuard/$file"
 done
 cp -R "$ROOT/src" "$ROOT/pkg" "$STAGE/MemGuard/"
 cp -R "$ROOT/native" "$STAGE/MemGuard/"
 mkdir -p "$STAGE/MemGuard/dist"
-/usr/bin/ditto --norsrc "$ROOT/dist/MemGuard.app" "$STAGE/MemGuard/dist/MemGuard.app"
-for file in package.json server.mjs core.mjs open-dashboard.mjs public test; do
+/usr/bin/ditto --norsrc "${MEMGUARD_APP_OUTPUT:-$ROOT/dist/MemGuard.app}" "$STAGE/MemGuard/dist/MemGuard.app"
+for file in package.json server.mjs controls.mjs usage.mjs memguardctl.mjs core.mjs open-dashboard.mjs public test; do
   cp -R "$ROOT/app/$file" "$STAGE/MemGuard/app/$file"
 done
 chmod +x "$STAGE/MemGuard/MemGuard.command"

@@ -1,3 +1,5 @@
+import {apps,control} from './controls.mjs';
+import {usage} from './usage.mjs';
 import http from 'node:http';
 import { readFile, writeFile, mkdir, rename, unlink, readdir, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -161,6 +163,8 @@ export async function createApp({home=homedir(), port=0, sampleCommand=command, 
         const files={'/':'index.html','/app.js':'app.js','/theme.js':'theme.js','/style.css':'style.css'};
         if(path in files) return send(res,200,await readFile(join(here,'public',files[path])) ,path==='/'?'text/html':path.endsWith('js')?'text/javascript':'text/css');
         if(path==='/api/session') return send(res,200,{token,version});
+        if(path==='/api/apps') return send(res,200,{apps:await apps(sampleCommand)});
+        if(path==='/api/usage') return send(res,200,await usage(home,testMode?async()=>'unbekannt':undefined,testMode?{}:process.env));
         if(path==='/api/status') return send(res,200,await getSample());
         if(path==='/api/log') return send(res,200,{text:await logTail()});
         if(path==='/api/proposal') {
@@ -203,6 +207,10 @@ export async function createApp({home=homedir(), port=0, sampleCommand=command, 
       try {
         const data=await body(req);
         if(data.confirm!==true) return send(res,400,{error:'Ausdrückliche Bestätigung fehlt.'});
+        if(path==='/api/apps') {
+          if(testMode) return send(res,409,{error:'Im Testmodus gesperrt.'});
+          return send(res,200,await control(data,{signal:signalProcess}));
+        }
         if(path==='/api/config') {
           const current=await configuration();
           if(data.revision!==current.revision) return send(res,409,{error:'Konfiguration wurde inzwischen geändert. Neu laden und erneut prüfen.'});

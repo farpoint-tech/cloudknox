@@ -14,6 +14,7 @@ const app=await createApp({home,testMode:true,sampleCommand:async(file,args)=>{
   if(args.includes('kern.memorystatus_level'))return free;
   if(args.includes('hw.memsize'))return String(64*1024**3);
   if(args.includes('vm.swapusage'))return 'used = 8192.00M';
+  if(args.includes('ppid=,pid=,uid=,state=,rss=,lstart=,comm='))return '1 210 '+process.getuid()+' S 1990000 Tue Dec 22 05:55:05 2026     /Applications/Creative Studio.app/Contents/MacOS/render';
   if(file==='/bin/ps')return `210 ${process.getuid()} 1990000 /Applications/Creative Studio.app/Contents/MacOS/render\n211 ${process.getuid()} 940000 /opt/worker --secret=DO_NOT_SHOW\n212 0 500000 /system/service`;
   throw Error('Unavailable');
 }});
@@ -47,7 +48,16 @@ try {
   assert.equal(await page.locator('#health').innerText(),'Speicher im Normalbereich');
   await page.screenshot({path:join(output,'desktop.png'),fullPage:true});
   await page.locator('nav [data-tab="processes"]').click();await page.locator('#search').fill('worker');
-  assert.equal(await page.locator('#all-processes .process-row').count(),1);
+  assert.equal(await page.locator('#all-processes .process-row:not(.process-head)').count(),1);
+  assert.match(await page.locator('#all-processes .process-row:not(.process-head)').innerText(),/worker/);
+  await page.locator('nav [data-tab="apps"]').click();
+  await page.getByText('Hart beenden',{exact:true}).click();
+  assert.ok(await page.locator('#confirm').isDisabled());
+  await page.locator('#confirm-phrase').fill('BEENDEN 210');
+  assert.ok(await page.locator('#confirm').isEnabled());
+  await page.locator('#cancel').click();
+  await page.locator('nav [data-tab="usage"]').click();
+  await page.getByText(/Stream-Deck-Daten fehlen/).waitFor();
   assert.ok(!(await page.locator('body').innerText()).includes('DO_NOT_SHOW'));
   await page.locator('nav [data-tab="settings"]').click();
   await page.locator('[name="interval"]').fill('15');await page.waitForTimeout(5200);

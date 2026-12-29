@@ -28,7 +28,7 @@ mkdir -p "$RUNTIME/app" "$RUNTIME/src"
 cp "$ROOT/MemGuard.command" "$RUNTIME/"
 cp "$ROOT/src/config.default.json" "$RUNTIME/src/"
 cp "$ROOT/src/memguard" "$RUNTIME/src/"
-for file in server.mjs core.mjs open-dashboard.mjs package.json public; do cp -R "$ROOT/app/$file" "$RUNTIME/app/"; done
+for file in server.mjs controls.mjs usage.mjs memguardctl.mjs core.mjs open-dashboard.mjs package.json public; do cp -R "$ROOT/app/$file" "$RUNTIME/app/"; done
 chmod 755 "$RUNTIME/MemGuard.command"
 # Ad-hoc signing provides a consistent local bundle, not Developer ID/notarization.
 /usr/bin/xattr -cr "$BUNDLE"

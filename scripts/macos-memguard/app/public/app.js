@@ -1,7 +1,7 @@
 'use strict';
 const $=selector=>document.querySelector(selector);
 let state=null,token=null,dirty=false,configLoaded=false,pending=null,inFlight=false,tab='overview',configRevision=null,proposal=null,advised=null,advisorInfo={enabled:false,configured:false},phraseRequired=null,advisorLoaded=false,advisorDirty=false;
-const titles={overview:'Speicher im Blick.',processes:'Prozesse im Überblick.',settings:'Überwachung konfigurieren.',logs:'Ereignisse nachvollziehen.'};
+const titles={apps:'Programme steuern.',usage:'KI & Abos.',overview:'Speicher im Blick.',processes:'Prozesse im Überblick.',settings:'Überwachung konfigurieren.',logs:'Ereignisse nachvollziehen.'};
 const labels={normal:'Speicher im Normalbereich',warning:'Speicher wird knapp',critical:'Speicher kritisch',unknown:'Messung unvollständig'};
 const copy={normal:'Die gemessenen Werte liegen innerhalb Ihrer konfigurierten Schwellen.',warning:'Eine Warnschwelle ist erreicht. Prüfen Sie die größten Prozesse und laufenden Aufgaben.',critical:'Eine kritische Schwelle ist erreicht. Ein aktiver, nicht pausierter Monitor darf konfigurierte Ziele beenden.',unknown:'Mindestens eine erforderliche Messung oder die Konfiguration fehlt. Daraus lässt sich kein gesunder Zustand ableiten.'};
 function statusColor(level){return getComputedStyle(document.documentElement).getPropertyValue(`--state-${level}`).trim();}
@@ -11,10 +11,10 @@ function bytes(value){return value===null||value===undefined?'—':value>=1024**
 function error(message){text('#error',message);$('#error').hidden=false;}
 function success(message){text('#toast',message);$('#toast').hidden=false;setTimeout(()=>{$('#toast').hidden=true;},8000);}
 async function api(path,data){
-  const response=await fetch(path,{method:data?'POST':'GET',cache:'no-store',headers:data?{'Content-Type':'application/json','X-Memguard-Token':token}:{},body:data?JSON.stringify({...data,confirm:true}):undefined,signal:AbortSignal.timeout(12000)});
+  const response=await fetch(path,{method:data?'POST':'GET',cache:'no-store',headers:data?{'Content-Type':'application/json','X-Memguard-Token':token}:{},body:data?JSON.stringify({...data,confirm:true}):undefined,signal:AbortSignal.timeout(data&&path==='/api/apps'?60000:12000)});
   const result=await response.json();if(!response.ok) throw Error(result.error||`HTTP ${response.status}`);return result;
 }
-function showTab(next){tab=next;document.querySelectorAll('.tab').forEach(el=>{el.hidden=el.id!==next;});document.querySelectorAll('nav [data-tab]').forEach(el=>{el.classList.toggle('active',el.dataset.tab===next);el.setAttribute('aria-current',el.dataset.tab===next?'page':'false');});text('#page-title',titles[next]);if(next==='logs') loadLog();if(next==='settings'&&!advisorLoaded) loadAdvisor();}
+function showTab(next){tab=next;if(next==='apps')loadApps();if(next==='usage')loadUsage();document.querySelectorAll('.tab').forEach(el=>{el.hidden=el.id!==next;});document.querySelectorAll('nav [data-tab]').forEach(el=>{el.classList.toggle('active',el.dataset.tab===next);el.setAttribute('aria-current',el.dataset.tab===next?'page':'false');});text('#page-title',titles[next]);if(next==='logs') loadLog();if(next==='settings'&&!advisorLoaded) loadAdvisor();}
 document.querySelectorAll('[data-tab]').forEach(el=>el.addEventListener('click',()=>showTab(el.dataset.tab)));
 const columns=[
   {key:'name',label:'Prozess',cls:'process-name',first:'asc',get:p=>p.name.toLowerCase(),show:p=>p.name},
@@ -228,3 +228,81 @@ $('#advisor-form').addEventListener('submit',event=>{
 });
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 (async()=>{try{token=(await api('/api/session')).token;await refresh();setInterval(refresh,5000);}catch(e){error(`Start fehlgeschlagen: ${e.message}`);}})();
+
+let programs=[];
+async function loadApps(){
+  try { programs=(await api('/api/apps')).apps; drawApps(); }
+  catch(e){programs=[];text('#app-list','Liste nicht verfügbar. '+e.message);}
+}
+function drawApps(){
+  const query=$('#app-search').value.toLowerCase();
+  const list=$('#app-list');
+  list.replaceChildren();
+  for(const p of programs.filter(p=>(p.name+' '+p.pid).toLowerCase().includes(query))){
+    const row=element('div','control-row');
+    const info=element('div');
+    info.append(element('strong',p.paused?'attention':'',p.name),
+      element('div','footnote','PID '+p.pid+' · '+bytes(p.rssBytes)+(p.paused?' · Pausiert':' · Aktiv')));
+    row.append(info);
+    for(const action of [p.paused?'resume':'pause','kill']){
+      const label={kill:'Hart beenden',pause:'Pausieren',resume:'Fortsetzen'}[action];
+      const button=element('button','button secondary '+(action==='kill'?'danger':''),label);
+      const phrase=action==='kill'?'BEENDEN '+p.pid:null;
+      button.onclick=()=>confirm(label+'?',(phrase?'Ungesicherte Arbeit kann verloren gehen. ':'')+'Anschließend am Mac bestätigen.',
+        p.name+' · PID '+p.pid+' · 1 Prozess\n'+(p.paused?'Pausiert':'Aktiv')+' → '+label,
+        async()=>{
+          try {success((await api('/api/apps',{pid:p.pid,id:p.id,action,phrase})).message);}
+          finally {await loadApps();}
+        },phrase);
+      row.append(button);
+    }
+    list.append(row);
+  }
+  if(!list.children.length)list.textContent='Keine passenden Programme.';
+}
+$('#app-search').oninput=drawApps;
+setInterval(()=>{if(!document.hidden&&tab==='apps'&&!$('#confirm-dialog').open)loadApps();},10000);
+const localTime=iso=>new Date(iso).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'});
+async function loadUsage(){
+  const cards=$('#quota-list'),keys=$('#key-list');
+  $('#read-usage').disabled=true;
+  try {
+    const {rows,warning}=await api('/api/usage');
+    text('#usage-note',warning||'Verbrauch laut Stream Deck. Stand je Anbieter in Ortszeit. MemGuard liest den lokalen Speicher jede Minute. Messungen über eine Stunde sind markiert.');
+    cards.replaceChildren();keys.replaceChildren();
+    for(const r of rows){
+      if(r.service||r.keys.length){
+        const row=element('div','control-row');
+        row.append(element('strong','',r.name),element('span','',[
+          ...(r.service?[r.service+' · '+r.status]:[]),...r.keys.map(k=>k+' · gesetzt')
+        ].join(' / ')),element('small','footnote',r.billing?'Kostenabfrage im Deck aktiviert':'Keine API-Kosten gemeldet'));
+        keys.append(row);
+      }
+      if(!r.at&&!r.windows.length&& !['Gemini','Devin'].includes(r.name))continue;
+      const card=element('div','quota');
+      const old=!r.at||Date.now()-Date.parse(r.at)>3600000;
+      card.append(element('h3','',r.name),element('p','footnote',r.plan||'Tarif unbekannt'));
+      for(const w of r.windows){
+        const expired=w.reset&&Date.parse(w.reset)<=Date.now();
+        const value=w.text??(w.pct===null?'Keine Angabe':w.pct.toLocaleString('de-DE')+' % verbraucht');
+        const label=({Wo:'Woche',Mo:'Monat','5h':'5 Stunden'})[w.label]||w.label;
+        card.append(element('strong',expired?'attention':'',label+' · '+(expired?'abgelaufen':value)));
+        if(w.pct!==null&&!expired){
+          const bar=element('progress');bar.max=100;bar.value=w.pct;bar.setAttribute('aria-label',r.name+' '+label);card.append(bar);
+        }
+        if(w.reset&&!w.text)card.append(element('div','footnote','Reset '+localTime(w.reset)));
+      }
+      card.append(element('p',old?'footnote attention':'footnote',r.at?(old?'Älter als 1 h · ':'Stand ')+localTime(r.at):'Keine Messung'));
+      cards.append(card);
+    }
+  }catch(e){cards.replaceChildren();keys.replaceChildren();text('#usage-note','Abruf fehlgeschlagen. '+e.message);}
+  finally{$('#read-usage').disabled=false;}
+}
+$('#read-usage').onclick=loadUsage;
+setInterval(()=>{if(tab==='usage'&&!document.hidden)loadUsage();},60000);
+function linkedTab(){
+  const target=location.hash.slice(1);
+  if(Object.hasOwn(titles,target))showTab(target);
+}
+window.addEventListener('hashchange',linkedTab);
+linkedTab();
