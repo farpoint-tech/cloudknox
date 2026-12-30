@@ -136,14 +136,28 @@ export async function measure(cfg,previous={},authenticate=login,read=collection
   const b=cfg.balances;
   if(appMode&&b&&b.tenant===cfg.tenant&&b.upn===cfg.upn&&guid.test(b.userId)&&guid.test(b.subscription)){
     jobs.cowork=async()=>parseServices(await read('/beta/copilot/costManagement/userBalances/'+b.userId+'/serviceBalances',await reports));
-    jobs.cost=async()=>readCost(b.subscription,await authenticate(cfg,true,true),month);
+    jobs.cost=()=>costSnapshot(previous.cost,(m,n)=>costFor(cfg,authenticate,m,n));
   }
   const result={checked:now};
   await Promise.all(Object.entries(jobs).map(async ([key,job])=>{
-    try{result[key]={...await job(),at:now,source:key==='cost'?'Azure':'Graph'};}
+    try{result[key]=key==='cost'?await job():{...await job(),at:now,source:'Graph'};}
     catch(e){result[key]={...previous[key],error:reason(e)};}
   }));
   return result;
+}
+
+export async function costFor(cfg,authenticate,month,attempt,request=fetch){
+  const token=await authenticate(cfg,true,true);
+  const subscription=cfg.balances.subscription;
+  const response=await request('https://management.azure.com/subscriptions/'+subscription+'?api-version=2022-12-01',
+    {headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+  if(response.ok){
+    const data=await response.json();
+    if(data.subscriptionId!==subscription||data.tenantId!==cfg.tenant)fail('Azure-Abonnement stimmt nicht überein');
+    if(data.subscriptionPolicies?.quotaId==='Sponsored_2016-01-01')
+      fail('Sponsorship MS-AZR-0036P · Azure Cost Management unterstützt dieses Angebot nicht');
+  }else if(response.status!==403)checkAzure(response,attempt);
+  return readCost(subscription,token,month,attempt,request);
 }
 
 // Opt-in per Mac. No customer data or credentials in the application bundle.
@@ -152,6 +166,7 @@ export function watchCopilot(home){
   const file=join(dir,'copilot-cache.json');
   let state=null,timer,closed=false;
   async function refresh(){
+    let delay=3600000;
     try{
       const cfg=JSON.parse(await readFile(join(dir,'copilot.json'),'utf8'));
       if(!guid.test(cfg.tenant)||(!Object.hasOwn(cfg,'clientId')&&!guid.test(cfg.subscription))||typeof cfg.upn!=='string'||!cfg.upn.includes('@'))fail('Konfiguration prüfen');
@@ -162,7 +177,14 @@ export function watchCopilot(home){
         if(cached.key===key)prior=cached.data;
       }catch(e){if(e.code!=='ENOENT')console.warn('Copilot-Cache nicht lesbar');}
       state={...prior,billing:cfg.snapshot?.billing,pending:true};
-      const next=await measure(cfg,prior);
+      const b=cfg.balances;
+      const enabled=cfg.clientId&&b&&b.tenant===cfg.tenant&&b.upn===cfg.upn&&guid.test(b.userId)&&guid.test(b.subscription);
+      const graphDue=Date.parse(prior.checked)+3600000;
+      const next=enabled&&graphDue>Date.now()&&graphDue<=Date.now()+3600000
+        ?{...prior,cost:await costSnapshot(prior.cost,(m,n)=>costFor(cfg,login,m,n))}
+        :await measure(cfg,prior);
+      const deadline=Math.min(Date.parse(next.checked)+3600000,Date.parse(next.cost?.next)||Infinity);
+      delay=Math.max(1000,Math.min(3600000,deadline-Date.now()));
       state={...next,billing:cfg.snapshot?.billing};
       const tmp=file+'.'+randomUUID();
       await writeFile(tmp,JSON.stringify({key,data:next}),{flag:'wx',mode:0o600});
@@ -170,7 +192,7 @@ export function watchCopilot(home){
     }catch(e){
       if(e.code==='ENOENT')state=null;
       else state={error:'Lokale Copilot-Konfiguration oder Cache prüfen'};
-    }finally{if(!closed)timer=setTimeout(refresh,3600000).unref();}
+    }finally{if(!closed)timer=setTimeout(refresh,delay).unref();}
   }
   void refresh();
   return {current:()=>state,stop(){closed=true;clearTimeout(timer);}};
@@ -215,13 +237,44 @@ export function parseCost(d,month){
   if(!/^[A-Z]{3}$/.test(currency)||items.some(x=>x.Currency!==currency||!Number.isFinite(x.PreTaxCost)))fail('Kosten nicht vergleichbar');
   return {month,currency,amount:items.reduce((sum,x)=>sum+x.PreTaxCost,0)};
 }
-async function readCost(subscription,token,month){
+export function retryDelay(headers,attempt){
+  const originTime=Date.parse(headers.get('date'))||Date.now();
+  let seconds=0;
+  for(const [name,value] of headers){
+    if(name!=='retry-after'&&!/^x-ms-ratelimit-.*-retry-after$/.test(name))continue;
+    const n=/^\d+$/.test(value)?Number(value):(Date.parse(value)-originTime)/1000;
+    if(Number.isFinite(n))seconds=Math.max(seconds,n);
+  }
+  return Math.ceil(Math.max(seconds,30*2**Math.min(attempt,6)))*1000+1000;
+}
+export async function costSnapshot(previous,load,now=Date.now()){
+  if(Date.parse(previous?.next)>now)return previous;
+  const month=new Date(now).toISOString().slice(0,7);
+  const old=previous?.month===month?previous:{};
+  const attempt=previous?.attempt||0;
+  try{
+    const value=await load(month,attempt);
+    return {...value,source:'Azure',at:new Date().toISOString(),next:new Date(Date.now()+3600000).toISOString()};
+  }catch(e){
+    const delay=e.delay??3600000;
+    return {...old,error:reason(e),attempt:e.delay?attempt+1:0,next:new Date(Date.now()+delay).toISOString()};
+  }
+}
+export async function readCost(subscription,token,month,attempt=0,request=fetch){
   const body={type:'ActualCost',timeframe:'MonthToDate',dataset:{granularity:'None',
     aggregation:{totalCost:{name:'PreTaxCost',function:'Sum'}},
     grouping:[{type:'Dimension',name:'ServiceName'},{type:'Dimension',name:'Meter'}]}};
   const url='https://management.azure.com/subscriptions/'+subscription+'/providers/Microsoft.CostManagement/query?api-version=2023-03-01';
-  const res=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+  const res=await request(url,{method:'POST',headers:{ClientType:'Farpoint.MemGuard',Authorization:'Bearer '+token,'Content-Type':'application/json'},
     body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30000)});
-  if(!res.ok)fail('Azure HTTP '+res.status);
+  checkAzure(res,attempt);
   return parseCost((await res.json()).properties,month);
+}
+function checkAzure(res,attempt){
+  if(res.status===429||res.status===503){
+    const e=new PublicError('Azure HTTP '+res.status);
+    e.delay=retryDelay(res.headers,attempt);
+    throw e;
+  }
+  if(!res.ok)fail('Azure HTTP '+res.status);
 }

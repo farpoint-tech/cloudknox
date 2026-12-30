@@ -115,3 +115,37 @@ test('Shared credit limit requires matching policy, not just six equal numbers',
   rows[2].spendingPolicyId=null;
   assert.equal(parseServices(rows).items[2].group,null);
 });
+import {retryDelay,costSnapshot,readCost} from '../copilot.mjs';
+test('Azure throttling honors longest delay across restart, keeps price and recovers',async()=>{
+  const now=Date.now(),month=new Date(now).toISOString().slice(0,7);
+  const headers={'retry-after':'90','x-ms-ratelimit-microsoft.costmanagement-clienttype-retry-after':'120'};
+  assert.equal(retryDelay(new Headers(headers),0),121000);
+  assert.equal(retryDelay(new Headers(),3),241000);
+  const prev={amount:4,currency:'EUR',month,at:new Date(now).toISOString()};
+  let n=0,client;
+  const loader=(m,a)=>readCost('sub','token',m,a,async(url,o)=>{
+    n++;client=o.headers.ClientType;
+    return new Response('',{status:429,headers});
+  });
+  const result=await costSnapshot(prev,loader,now);
+  assert.equal(client,'Farpoint.MemGuard');
+  assert.equal(result.amount,4);
+  assert.equal(result.error,'Azure HTTP 429');
+  assert.ok(Date.parse(result.next)>=now+120000);
+  await costSnapshot(JSON.parse(JSON.stringify(result)),loader,now+60000);
+  assert.equal(n,1);
+  const ok=await costSnapshot(result,async()=>({...prev,amount:6}),Date.parse(result.next)+1);
+  assert.equal(ok.amount,6);assert.equal(ok.error,undefined);
+});
+import {costFor} from '../copilot.mjs';
+test('Sponsored offer blocks query, rechecks offer after tariff change',async()=>{
+  const cfg={tenant:'example',balances:{subscription:'sub'}};
+  let quotaId='Sponsored_2016-01-01',posts=0;
+  const run=()=>costFor(cfg,async()=>'sample','2026-12',0,async(url,o)=>{
+    if(!o.method)return Response.json({subscriptionId:'sub',tenantId:'example',subscriptionPolicies:{quotaId}});
+    posts++;
+    return Response.json({properties:{columns:['PreTaxCost','Currency','ServiceName'].map(name=>({name})),rows:[[2,'EUR','Microsoft Copilot Studio']]}});
+  });
+  await assert.rejects(run(),/Sponsorship/);assert.equal(posts,0);
+  quotaId='other';assert.equal((await run()).amount,2);assert.equal(posts,1);
+});

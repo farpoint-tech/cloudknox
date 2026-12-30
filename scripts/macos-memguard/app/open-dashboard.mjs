@@ -5,7 +5,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const dashboardIdentity = 'tech.farpoint.memguard.dashboard';
-export const dashboardVersion = '1.6.0';
+export const dashboardVersion = '1.6.1';
 export async function probeDashboard(url, fetcher=fetch) {
   try {
     const response=await fetcher(`${url}/api/health`,{signal:AbortSignal.timeout(750),redirect:'error'});

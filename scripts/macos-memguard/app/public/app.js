@@ -364,6 +364,6 @@ function renderCopilot(data){
     note(title+' · '+source+problem,Boolean(part?.error));
   }
   if(cowork)note('Dienste · Graph Beta · '+(cowork.at?localTime(cowork.at):'')+(cowork.error?' · '+cowork.error:''),!!cowork.error);
-  if(cost)note('Azure Cost Management'+(cost.at?' · '+localTime(cost.at):'')+(cost.error?' · '+cost.error:''),!!cost.error);
+  if(cost)note('Azure Cost Management'+(cost.at?' · '+localTime(cost.at):'')+(cost.error?' · '+cost.error:'')+(cost.next?' · Nächster Abruf '+localTime(cost.next):''),!!cost.error);
   if(b&&!cost&&!cowork)note('USD-Werte · Admin Center · '+stamp+' · manuell abgelesen');
 }
