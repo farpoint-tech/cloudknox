@@ -41,3 +41,27 @@ test('No redirect or foreign nextLink allowed',async()=>{
   }),/Seitenlink/);
   assert.equal(n,1);
 });
+const d28="/v1.0/copilot/reports/getMicrosoft365CopilotUsageUserDetail(period='D28',version='v2')";
+test('Graph CSV download only on verified host and without credentials',async()=>{
+  let calls=0;
+  const rows=await collection(d28,'sample',async (url,options)=>{
+    calls++;
+    if(calls===1){
+      assert.equal(options.redirect,'manual');
+      return Response.redirect('https://reportsweu.office.com/data',302);
+    }
+    assert.equal(options.headers,undefined);
+    assert.equal(options.redirect,'error');
+    return new Response('User Principal Name,Report Period,Report Refresh Date,Prompts submitted for All Apps,Active Usage Days for All Apps\n'+upn+',28,2026-12-28,3,2');
+  });
+  assert.equal(parseActivity(rows,upn).days,2);
+  assert.equal(calls,2);
+  await assert.rejects(collection(d28,'sample',async()=>Response.redirect('https://reportsweu.office.com.example.org/',302)),/Berichtsserver/);
+});
+test('Unavailable credits do not replace the previous dated measurement',async()=>{
+  const result=await measure({upn},{funding:{credits:7,month:'2026-11'}},async()=>'sample',
+    (path,t)=>collection(path,t,async()=>Response.json({error:{innerError:{code:'usageDataUnavailable'}}},{status:404})));
+  assert.match(result.funding.error,/Keine Verbrauchsdaten/);
+  assert.equal(result.funding.credits,7);
+  assert.equal(result.funding.month,'2026-11');
+});

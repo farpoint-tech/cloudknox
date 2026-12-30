@@ -84,7 +84,18 @@ export async function collection(path,token,request=fetch){
   const rows=[];let url=new URL(path,origin);
   for(let page=0;page<20;page++){
     if(url.origin!==origin||url.pathname!==path.split('?')[0]||url.username||url.password)fail('Unsicherer Seitenlink');
-    const res=await request(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+    const csv=path===report;
+    let res=await request(url,{headers:{Authorization:'Bearer '+token},redirect:csv?'manual':'error',signal:AbortSignal.timeout(15000)});
+    if(csv && res.status===302){
+      // A short-lived report URL is already authorized. Never forward the Graph token.
+      const target=new URL(res.headers.get('location'));
+      if(target.origin!=='https://reportsweu.office.com'||target.username||target.password)fail('Unbekannter Berichtsserver');
+      res=await request(target,{redirect:'error',signal:AbortSignal.timeout(15000)});
+    }
+    if(res.status===404 && path.startsWith('/beta/copilot/costManagement/')){
+      const detail=await res.json().catch(()=>null);
+      if(detail?.error?.innerError?.code==='usageDataUnavailable')fail('Keine Verbrauchsdaten von Microsoft · kein bestätigter Nullwert');
+    }
     if(!res.ok)fail('HTTP '+res.status);
     const raw=await res.text();
     if(path===report&&!raw.trimStart().startsWith('{'))return csvRows(raw);
