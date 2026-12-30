@@ -101,3 +101,17 @@ test('Cost aggregation excludes other services and refuses missing and mixed dat
   assert.throws(()=>parseCost({columns,rows:[]}));
   assert.throws(()=>parseCost({columns,rows:[r,[2,r[1],'y','USD']]}));
 });
+import {parseServices} from '../copilot.mjs';
+test('Shared credit limit requires matching policy, not just six equal numbers',()=>{
+  const q={value:50,unit:'copilotCredit'};
+  const rows=['cowork','copilotCode','opal','teamsInterpreter','teamsPhoneAgent','workIQ'].map(serviceId=>({serviceId,spendingPolicyId:'private-id',configuredPerUserLimit:q,remainingQuantity:q,consumedQuantity:0,unit:q.unit,isConsumptionAllowed:true}));
+  const r=parseServices(rows);
+  assert.equal(r.shared,true);assert.equal(r.remaining,50);assert.equal(r.items.length,6);
+  assert.ok(!JSON.stringify(r).includes('private-id'));
+  assert.equal(parseServices(rows.slice(1)).shared,false);
+  assert.equal(parseServices([...rows,rows[0]]).shared,false);
+  rows[2].spendingPolicyId='other';
+  assert.equal(parseServices(rows).shared,false);
+  rows[2].spendingPolicyId=null;
+  assert.equal(parseServices(rows).items[2].group,null);
+});

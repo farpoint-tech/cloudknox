@@ -1,4 +1,4 @@
-# MemGuard 1.5.0 auf macOS
+# MemGuard 1.6.0 auf macOS
 
 Das Dashboard lauscht auf 127.0.0.1:8765. Die Ansichten /#usage und /#apps funktionieren bei laufendem Dashboard. Die automatische Überwachung bleibt separat konfiguriert.
 
@@ -44,7 +44,7 @@ Der lokale Server fragt nach dem Start und eine Stunde nach jeder abgeschlossene
 
 ## Optionale Cowork- und Kostenabfrage
 
-Das lokale Objekt balances enthält tenant, upn, die zugehörige Entra-Objekt-ID userId und das Kostenabo subscription. Beide Identitätsfelder müssen mit der Hauptkonfiguration übereinstimmen. Bei einem Kontowechsel die Objekt-ID erneut verifizieren. Die App nutzt für serviceBalances das Graph-Recht CopilotCostManagement-UserData.Read.All. Sie übernimmt nur den Eintrag cowork. Die Werte zeigen persönliches Limit und Rest in Credits. Sie sind keine Dollarbeträge.
+Das lokale Objekt balances enthält tenant, upn, die zugehörige Entra-Objekt-ID userId und das Kostenabo subscription. Beide Identitätsfelder müssen mit der Hauptkonfiguration übereinstimmen. Bei einem Kontowechsel die Objekt-ID erneut verifizieren. Die App nutzt für serviceBalances das Graph-Recht CopilotCostManagement-UserData.Read.All. Sie zeigt Cowork, Copilot Code, Opal, Teams Interpreter, Teams Phone Agent und Work IQ. Identische Richtlinien werden lokal gruppiert. Nur wenn alle sechs Richtlinien-IDs übereinstimmen und identische numerische Limits und Restwerte vorliegen, zeigt das Dashboard einen gemeinsamen Wert. Die Werte zeigen persönliches Limit und Rest in Credits. Sie sind keine Dollarbeträge.
 
 Ein separates Azure-Token ermöglicht mit Cost Management Reader am hinterlegten Abo die monatliche ActualCost-Abfrage. Die App summiert nur Zeilen für Microsoft Copilot Studio in einheitlicher Währung vor Steuern. Darin können mehrere Dienste enthalten sein. Leere oder unvollständige Antworten liefern keinen Betrag. Bei Abruffehlern bleiben frühere Messwerte mit Zeitangabe und Warnung erhalten. Der Server fragt stündlich ab, auch wenn gerade kein Browser geöffnet ist.
 

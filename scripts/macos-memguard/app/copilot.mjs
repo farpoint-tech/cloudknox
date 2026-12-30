@@ -135,7 +135,7 @@ export async function measure(cfg,previous={},authenticate=login,read=collection
   };
   const b=cfg.balances;
   if(appMode&&b&&b.tenant===cfg.tenant&&b.upn===cfg.upn&&guid.test(b.userId)&&guid.test(b.subscription)){
-    jobs.cowork=async()=>parseBalance(await read('/beta/copilot/costManagement/userBalances/'+b.userId+'/serviceBalances',await reports));
+    jobs.cowork=async()=>parseServices(await read('/beta/copilot/costManagement/userBalances/'+b.userId+'/serviceBalances',await reports));
     jobs.cost=async()=>readCost(b.subscription,await authenticate(cfg,true,true),month);
   }
   const result={checked:now};
@@ -176,13 +176,32 @@ export function watchCopilot(home){
   return {current:()=>state,stop(){closed=true;clearTimeout(timer);}};
 }
 
+const services={cowork:'Cowork',copilotCode:'Copilot Code',opal:'Opal',teamsInterpreter:'Teams Interpreter',teamsPhoneAgent:'Teams Phone Agent',workIQ:'Work IQ'};
+export function parseServices(rows){
+  const policies=new Map();
+  const items=Object.entries(services).map(([id,name])=>{
+    const found=rows.filter(x=>x.serviceId===id);
+    if(found.length!==1)return {name,missing:true};
+    const x=found[0],key=x.spendingPolicyId;
+    if(typeof key==='string'&&key&&!policies.has(key))policies.set(key,policies.size+1);
+    return {name,...balance(x),group:policies.get(key)??null,
+      consumed:x.unit==='copilotCredit'&&Number.isFinite(x.consumedQuantity)&&x.consumedQuantity>=0?x.consumedQuantity:null};
+  });
+  if(items.every(x=>x.missing))fail('Keine Dienste eindeutig gemeldet');
+  const first=items[0];
+  const shared=items.every(x=>x.group===1&&x.limit!=null&&x.limit===first.limit&&x.remaining!=null&&x.remaining===first.remaining);
+  return {limit:first.limit??null,remaining:first.remaining??null,allowed:first.allowed??null,items,shared};
+}
 export function parseBalance(rows){
   const matches=rows.filter(x=>x.serviceId==='cowork');
   if(matches.length!==1)fail('Cowork nicht eindeutig gemeldet');
-  const x=matches[0];
+  const value=balance(matches[0]);
+  if(value.limit===null||value.remaining===null)fail('Cowork-Kontingent unbekannt');
+  return value;
+}
+function balance(x){
   const quantity=q=>q?.unit==='copilotCredit'&&Number.isFinite(q.value)&&q.value>=0?q.value:null;
   const limit=quantity(x.configuredPerUserLimit),remaining=quantity(x.remainingQuantity);
-  if(limit===null||remaining===null)fail('Cowork-Kontingent unbekannt');
   return {limit,remaining,allowed:typeof x.isConsumptionAllowed==='boolean'?x.isConsumptionAllowed:null};
 }
 export function parseCost(d,month){

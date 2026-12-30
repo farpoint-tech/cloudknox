@@ -263,3 +263,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px so
 #mg-status p{margin:4px 0}
 #mg-license{font-weight:600;font-size:13px}
 #m365 a,#m365 summary{color:var(--link);cursor:pointer}
+#mg-services{margin-top:24px}
+.service-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.service-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:15px;font-size:13px}
+.service-card span{margin-left:auto;font-size:12px}
+.service-card small{width:100%;color:var(--muted);font-size:12px}
+.service-card progress{width:100%;height:10px;accent-color:var(--state-normal)}
+.permitted{color:var(--state-normal)}

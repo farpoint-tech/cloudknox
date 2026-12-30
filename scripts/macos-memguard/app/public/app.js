@@ -332,7 +332,27 @@ function renderCopilot(data){
   const {cost,cowork}=data;
   if(cost)metric('Copilot Studio · netto',cost.at?cost.amount.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:6})+' '+cost.currency:'—',cost.month||'Azure · laufender Monat');
   else metric('Zusatzkosten',dollars(b?.cost),stamp);
-  if(cowork)metric('Cowork · Credits',cowork.at?cowork.remaining+' / '+cowork.limit:'—',cowork.at?'verfügbar / Limit':'Keine Messung');
+  const panel=$('#mg-services');
+  panel.replaceChildren();
+  panel.hidden=!cowork?.items;
+  if(cowork?.items){
+    const fmt=n=>n==null?'—':n.toLocaleString('de-DE',{maximumFractionDigits:8});
+    const label=cowork.shared?'Gemeinsames Monatslimit · '+fmt(cowork.remaining)+' von '+fmt(cowork.limit)+' Credits verfügbar':'Monatslimits je Richtlinie';
+    panel.append(element('h3','',label),element('p','footnote',cowork.shared?'Alle sechs Dienste nutzen dieselbe Ausgabenrichtlinie. Die Restwerte sind nicht addierbar.':'Dienste mit gleicher Richtliniennummer teilen ein Limit. Fehlende Werte sind mit — markiert.'));
+    if(cowork.error)panel.append(element('p','attention','Letzter erfolgreicher Stand vom '+localTime(cowork.at)));
+    const grid=element('div','service-grid');
+    for(const x of cowork.items){
+      const card=element('div','service-card');
+      card.append(element('strong','',x.name),element('span',x.allowed===true?'permitted':'attention',x.allowed==null?'Status offen':x.allowed?'Erlaubt':'Gesperrt'));
+      card.append(element('small','',x.missing?'Keine eindeutige Messung':'Rest / Limit · '+fmt(x.remaining)+' / '+fmt(x.limit)+' Credits'));
+      if(x.limit>0&&x.remaining!=null){
+        const bar=element('progress');bar.max=x.limit;bar.value=x.remaining;bar.setAttribute('aria-label',x.name+' · verfügbare Credits');card.append(bar);
+      }
+      card.append(element('small','', 'Verbrauch · '+fmt(x.consumed)+' Credits'+(cowork.shared?'':' · Richtlinie '+fmt(x.group))));
+      grid.append(card);
+    }
+    panel.append(grid);
+  }else if(cowork)metric('Cowork · Credits',cowork.at?cowork.remaining+' / '+cowork.limit:'—',cowork.at?'verfügbar / Limit':'Keine Messung');
   else metric('Cowork-Limit',dollars(b?.cowork),stamp);
   const note=(msg,warn=false)=>status.append(element('p',warn?'attention':'',msg));
   if(data.error)note(data.error,true);
@@ -343,7 +363,7 @@ function renderCopilot(data){
     const problem=part?.error?' · '+part.error+(part.error==='HTTP 403'?' · '+right+' prüfen':''):'';
     note(title+' · '+source+problem,Boolean(part?.error));
   }
-  if(cowork)note('Cowork · Graph Beta · '+(cowork.at?localTime(cowork.at)+(cowork.allowed===true?' · Nutzung erlaubt':cowork.allowed===false?' · gesperrt':''):'')+(cowork.error?' · '+cowork.error:''),!!cowork.error);
-  if(cost)note('Azure Cost Management · '+(cost.at?localTime(cost.at):'')+(cost.error?' · '+cost.error:''),!!cost.error);
+  if(cowork)note('Dienste · Graph Beta · '+(cowork.at?localTime(cowork.at):'')+(cowork.error?' · '+cowork.error:''),!!cowork.error);
+  if(cost)note('Azure Cost Management'+(cost.at?' · '+localTime(cost.at):'')+(cost.error?' · '+cost.error:''),!!cost.error);
   if(b&&!cost&&!cowork)note('USD-Werte · Admin Center · '+stamp+' · manuell abgelesen');
 }
