@@ -86,3 +86,18 @@ test('No fallback to delegated login when app auth fails',async()=>{
   assert.deepEqual(modes,[true]);
   assert.ok(result.license.error);
 });
+import {parseBalance,parseCost} from '../copilot.mjs';
+test('Cowork service only, zero is distinct from missing',()=>{
+  const q={unit:'copilotCredit',value:50};
+  const item={serviceId:'cowork',configuredPerUserLimit:q,remainingQuantity:{...q,value:0}};
+  assert.equal(parseBalance([{...item,serviceId:'opal'},item]).remaining,0);
+  assert.throws(()=>parseBalance([]));
+  assert.throws(()=>parseBalance([item,item]));
+});
+test('Cost aggregation excludes other services and refuses missing and mixed data',()=>{
+  const columns=['PreTaxCost','ServiceName','Meter','Currency'].map(name=>({name}));
+  const r=[2,'Microsoft Copilot Studio','x','EUR'];
+  assert.equal(parseCost({columns,rows:[r,r,[100,'SQL','x','EUR']]}).amount,4);
+  assert.throws(()=>parseCost({columns,rows:[]}));
+  assert.throws(()=>parseCost({columns,rows:[r,[2,r[1],'y','USD']]}));
+});

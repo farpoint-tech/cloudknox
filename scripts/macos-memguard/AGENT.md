@@ -1,4 +1,4 @@
-# MemGuard 1.4.2 auf macOS
+# MemGuard 1.5.0 auf macOS
 
 Das Dashboard lauscht auf 127.0.0.1:8765. Die Ansichten /#usage und /#apps funktionieren bei laufendem Dashboard. Die automatische Überwachung bleibt separat konfiguriert.
 
@@ -39,8 +39,14 @@ Der lokale Server fragt nach dem Start und eine Stunde nach jeder abgeschlossene
 * Mit clientId nutzt die Lizenzprüfung ausschließlich das App-Token für subscribedSkus und die assignedLicenses des konfigurierten Kontos. Dafür ist LicenseAssignment.Read.All erforderlich. Ohne clientId bleibt die delegierte Anmeldung verfügbar. MemGuard überprüft Tenant und Konto vor den Graph-Abfragen.
 * Der [Nutzungsbericht D28](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/admin-settings/reports/copilotreportroot-getmicrosoft365copilotusageuserdetail) braucht Reports.Read.All. Delegiert ist zusätzlich eine unterstützte Rolle erforderlich, etwa Reports Reader. Bei anonymisierten oder uneindeutigen Zeilen bleibt der alte Stand sichtbar.
 * Der [monatliche Credit-Bericht](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/admin-settings/cost-management/costmanagementfundingusagerecord-list) braucht CopilotCostManagement-Reports.Read.All. Die Beta-API ist experimentell. Die Summe umfasst prepaid, overage und nonBillable. Die Monatsgrenze ist UTC. Der Bericht liefert keine Preise. Dollarwerte werden nur mit Datum der manuellen Ablesung dargestellt.
-* Ohne clientId fragt der Dienst beide Berichte mit dem vorhandenen delegierten Token ab. Für unbeaufsichtigte Berichtsabfragen kann eine eigene Single-Tenant-App mit den drei genannten Anwendungsberechtigungen und Administratorzustimmung verwendet werden. Dazu clientId in copilot.json und einen generischen Schlüsselbundeintrag mit Dienst memguard-copilot und der Client-ID als Account hinterlegen. Der Dienst fordert dann ein App-Token bei Microsoft an. Alle Abrufe teilen ein App-Token pro Messung. Bei Fehlern gibt es keinen Rückgriff auf die Azure CLI. Die Subscription-ID ist im App-Modus optional. MemGuard vergibt keine Rechte und erstellt keine App.
+* Ohne clientId fragt der Dienst beide Berichte mit dem vorhandenen delegierten Token ab. Für unbeaufsichtigte Berichtsabfragen kann eine eigene Single-Tenant-App mit den drei genannten Anwendungsberechtigungen und Administratorzustimmung verwendet werden. Dazu clientId in copilot.json und einen generischen Schlüsselbundeintrag mit Dienst memguard-copilot und der Client-ID als Account hinterlegen. Der Dienst fordert dann ein App-Token bei Microsoft an. Alle Graph-Abrufe teilen ein App-Token pro Messung. Bei Fehlern gibt es keinen Rückgriff auf die Azure CLI. Die Subscription-ID ist im App-Modus optional. MemGuard vergibt keine Rechte und erstellt keine App.
 * Fehler werden je Datenquelle angezeigt. Der D28-Download folgt nur dem geprüften europäischen Berichtsserver reportsweu.office.com ohne Graph-Token. Bei usageDataUnavailable bleibt der letzte datierte Credit-Wert erhalten. Zeitraum und Werte mit dem Admin Center abgleichen.
+
+## Optionale Cowork- und Kostenabfrage
+
+Das lokale Objekt balances enthält tenant, upn, die zugehörige Entra-Objekt-ID userId und das Kostenabo subscription. Beide Identitätsfelder müssen mit der Hauptkonfiguration übereinstimmen. Bei einem Kontowechsel die Objekt-ID erneut verifizieren. Die App nutzt für serviceBalances das Graph-Recht CopilotCostManagement-UserData.Read.All. Sie übernimmt nur den Eintrag cowork. Die Werte zeigen persönliches Limit und Rest in Credits. Sie sind keine Dollarbeträge.
+
+Ein separates Azure-Token ermöglicht mit Cost Management Reader am hinterlegten Abo die monatliche ActualCost-Abfrage. Die App summiert nur Zeilen für Microsoft Copilot Studio in einheitlicher Währung vor Steuern. Darin können mehrere Dienste enthalten sein. Leere oder unvollständige Antworten liefern keinen Betrag. Bei Abruffehlern bleiben frühere Messwerte mit Zeitangabe und Warnung erhalten. Der Server fragt stündlich ab, auch wenn gerade kein Browser geöffnet ist.
 
 ## Offen
 

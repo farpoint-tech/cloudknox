@@ -64,7 +64,7 @@ export function verifyToken(token,cfg,app=false){
     fail('Tenant, Konto oder Ziel stimmt nicht');
   return token;
 }
-async function login(cfg,app){
+async function login(cfg,app,azure=false){
   if(!app){
     let raw;
     try{raw=await command('/opt/homebrew/bin/az',['account','get-access-token','--subscription',cfg.subscription,'--resource-type','ms-graph','--output','json'],{timeout:18000});}
@@ -75,10 +75,15 @@ async function login(cfg,app){
   let secret;
   try {secret=await command('/usr/bin/security',['find-generic-password','-s','memguard-copilot','-a',cfg.clientId,'-w']);}
   catch{fail('App-Schlüssel im Schlüsselbund fehlt');}
-  const body=new URLSearchParams({client_id:cfg.clientId,client_secret:secret,grant_type:'client_credentials',scope:origin+'/.default'});
+  const body=new URLSearchParams({client_id:cfg.clientId,client_secret:secret,grant_type:'client_credentials',scope:(azure?'https://management.azure.com':origin)+'/.default'});
   const response=await fetch('https://login.microsoftonline.com/'+cfg.tenant+'/oauth2/v2.0/token',{method:'POST',body,redirect:'error',signal:AbortSignal.timeout(15000)});
   if(!response.ok)fail('App-Anmeldung HTTP '+response.status);
-  return verifyToken((await response.json()).access_token,cfg,true);
+  const token=(await response.json()).access_token;
+  if(!azure)return verifyToken(token,cfg,true);
+  const claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url'));
+  if(claims.tid!==cfg.tenant||(claims.appid??claims.azp)!==cfg.clientId||
+    !/^https:\/\/management\.(azure|core\.windows)\.(com|net)\/?$/.test(claims.aud))fail('Azure-Token passt nicht');
+  return token;
 }
 export async function collection(path,token,request=fetch){
   const rows=[];let url=new URL(path,origin);
@@ -128,9 +133,14 @@ export async function measure(cfg,previous={},authenticate=login,read=collection
     activity:async()=>parseActivity(await read(report,await reports),cfg.upn),
     funding:async()=>parseCredits(await read('/beta/copilot/costManagement/usageReports/fundingUsageRecords?month='+month,await reports),month)
   };
+  const b=cfg.balances;
+  if(appMode&&b&&b.tenant===cfg.tenant&&b.upn===cfg.upn&&guid.test(b.userId)&&guid.test(b.subscription)){
+    jobs.cowork=async()=>parseBalance(await read('/beta/copilot/costManagement/userBalances/'+b.userId+'/serviceBalances',await reports));
+    jobs.cost=async()=>readCost(b.subscription,await authenticate(cfg,true,true),month);
+  }
   const result={checked:now};
   await Promise.all(Object.entries(jobs).map(async ([key,job])=>{
-    try{result[key]={...await job(),at:now,source:'Graph'};}
+    try{result[key]={...await job(),at:now,source:key==='cost'?'Azure':'Graph'};}
     catch(e){result[key]={...previous[key],error:reason(e)};}
   }));
   return result;
@@ -145,7 +155,7 @@ export function watchCopilot(home){
     try{
       const cfg=JSON.parse(await readFile(join(dir,'copilot.json'),'utf8'));
       if(!guid.test(cfg.tenant)||(!Object.hasOwn(cfg,'clientId')&&!guid.test(cfg.subscription))||typeof cfg.upn!=='string'||!cfg.upn.includes('@'))fail('Konfiguration prüfen');
-      const key=[cfg.tenant,cfg.upn,cfg.subscription].join('|');
+      const key=[cfg.tenant,cfg.upn,cfg.subscription,cfg.balances?.userId,cfg.balances?.subscription].join('|');
       let prior=cfg.snapshot??{};
       try{
         const cached=JSON.parse(await readFile(file,'utf8'));
@@ -164,4 +174,35 @@ export function watchCopilot(home){
   }
   void refresh();
   return {current:()=>state,stop(){closed=true;clearTimeout(timer);}};
+}
+
+export function parseBalance(rows){
+  const matches=rows.filter(x=>x.serviceId==='cowork');
+  if(matches.length!==1)fail('Cowork nicht eindeutig gemeldet');
+  const x=matches[0];
+  const quantity=q=>q?.unit==='copilotCredit'&&Number.isFinite(q.value)&&q.value>=0?q.value:null;
+  const limit=quantity(x.configuredPerUserLimit),remaining=quantity(x.remainingQuantity);
+  if(limit===null||remaining===null)fail('Cowork-Kontingent unbekannt');
+  return {limit,remaining,allowed:typeof x.isConsumptionAllowed==='boolean'?x.isConsumptionAllowed:null};
+}
+export function parseCost(d,month){
+  if(!Array.isArray(d?.rows)||d.nextLink)fail('Unvollständige Azure-Abfrage');
+  if(!d.rows.length)fail('Keine Buchungsdaten für diesen Monat');
+  const names=d.columns.map(c=>c.name);
+  const rows=d.rows.map(r=>Object.fromEntries(names.map((k,i)=>[k,r[i]])));
+  const items=rows.filter(x=>/^Microsoft Copilot Studio$/i.test(x.ServiceName));
+  if(!items.length)fail('Keine separate Copilot-Studio-Buchung');
+  const currency=items[0].Currency;
+  if(!/^[A-Z]{3}$/.test(currency)||items.some(x=>x.Currency!==currency||!Number.isFinite(x.PreTaxCost)))fail('Kosten nicht vergleichbar');
+  return {month,currency,amount:items.reduce((sum,x)=>sum+x.PreTaxCost,0)};
+}
+async function readCost(subscription,token,month){
+  const body={type:'ActualCost',timeframe:'MonthToDate',dataset:{granularity:'None',
+    aggregation:{totalCost:{name:'PreTaxCost',function:'Sum'}},
+    grouping:[{type:'Dimension',name:'ServiceName'},{type:'Dimension',name:'Meter'}]}};
+  const url='https://management.azure.com/subscriptions/'+subscription+'/providers/Microsoft.CostManagement/query?api-version=2023-03-01';
+  const res=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30000)});
+  if(!res.ok)fail('Azure HTTP '+res.status);
+  return parseCost((await res.json()).properties,month);
 }

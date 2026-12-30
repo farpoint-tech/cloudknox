@@ -329,8 +329,11 @@ function renderCopilot(data){
   metric('Aktive Tage',a?.days==null?'—':a.days+' / 28',period);
   metric('Letzte Nutzung',date(a?.last),'UTC');
   metric('Copilot Credits',f?.credits?.toLocaleString('de-DE',{maximumFractionDigits:6}),f?.month?'Mandant · '+f.month:'Mandant');
-  metric('Zusatzkosten',dollars(b?.cost),stamp);
-  metric('Cowork-Limit',dollars(b?.cowork),stamp);
+  const {cost,cowork}=data;
+  if(cost)metric('Copilot Studio · netto',cost.at?cost.amount.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:6})+' '+cost.currency:'—',cost.month||'Azure · laufender Monat');
+  else metric('Zusatzkosten',dollars(b?.cost),stamp);
+  if(cowork)metric('Cowork · Credits',cowork.at?cowork.remaining+' / '+cowork.limit:'—',cowork.at?'verfügbar / Limit':'Keine Messung');
+  else metric('Cowork-Limit',dollars(b?.cowork),stamp);
   const note=(msg,warn=false)=>status.append(element('p',warn?'attention':'',msg));
   if(data.error)note(data.error,true);
   if(data.pending)note('Microsoft Graph wird abgefragt …');
@@ -340,5 +343,7 @@ function renderCopilot(data){
     const problem=part?.error?' · '+part.error+(part.error==='HTTP 403'?' · '+right+' prüfen':''):'';
     note(title+' · '+source+problem,Boolean(part?.error));
   }
-  if(b)note('USD-Werte · Admin Center · '+stamp+' · manuell abgelesen');
+  if(cowork)note('Cowork · Graph Beta · '+(cowork.at?localTime(cowork.at)+(cowork.allowed===true?' · Nutzung erlaubt':cowork.allowed===false?' · gesperrt':''):'')+(cowork.error?' · '+cowork.error:''),!!cowork.error);
+  if(cost)note('Azure Cost Management · '+(cost.at?localTime(cost.at):'')+(cost.error?' · '+cost.error:''),!!cost.error);
+  if(b&&!cost&&!cowork)note('USD-Werte · Admin Center · '+stamp+' · manuell abgelesen');
 }
