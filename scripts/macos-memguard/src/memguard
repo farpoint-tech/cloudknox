@@ -10,7 +10,7 @@
 emulate -L zsh
 setopt no_unset pipe_fail
 
-VERSION="1.4.1"
+VERSION="1.4.2"
 SYS_DIR="/Library/Application Support/MemGuard"
 USER_DIR="$HOME/Library/Application Support/MemGuard"
 LOG_DIR="${MEMGUARD_LOG_DIR:-$HOME/Library/Logs/MemGuard}"

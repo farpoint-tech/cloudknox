@@ -100,6 +100,10 @@ export async function collection(path,token,request=fetch){
     const raw=await res.text();
     if(path===report&&!raw.trimStart().startsWith('{'))return csvRows(raw);
     const data=JSON.parse(raw);
+    if(path.startsWith('/v1.0/users/')&&path.endsWith('?$select=assignedLicenses')){
+      if(!Array.isArray(data.assignedLicenses))fail('Lizenzzuweisung nicht lesbar');
+      return data.assignedLicenses;
+    }
     if(!Array.isArray(data.value))fail('Ungültiger Bericht');
     rows.push(...data.value);
     if(!data['@odata.nextLink'])return rows;
@@ -110,15 +114,16 @@ export async function collection(path,token,request=fetch){
 
 export async function measure(cfg,previous={},authenticate=login,read=collection,now=new Date().toISOString()){
   const month=now.slice(0,7);
-  const user=authenticate(cfg,false);
-  const reports=cfg.clientId?authenticate(cfg,true):user;
+  const appMode=Object.hasOwn(cfg,'clientId');
+  const reports=authenticate(cfg,appMode);
   const jobs={
     license:async()=>{
-      const token=await user;
-      const [pool,me]=await Promise.all([read('/v1.0/subscribedSkus?$select=skuPartNumber,consumedUnits,prepaidUnits',token),read('/v1.0/me/licenseDetails?$select=skuPartNumber',token)]);
+      const token=await reports;
+      const principal=appMode?'/v1.0/users/'+encodeURIComponent(cfg.upn)+'?$select=assignedLicenses':'/v1.0/me/licenseDetails?$select=skuPartNumber';
+      const [pool,me]=await Promise.all([read('/v1.0/subscribedSkus?$select=skuId,skuPartNumber,consumedUnits,prepaidUnits',token),read(principal,token)]);
       const item=pool.find(x=>x.skuPartNumber===sku);
-      if(!item||!me.length||count(item.consumedUnits)===null||count(item.prepaidUnits?.enabled)===null)fail('Lizenzdaten unvollständig');
-      return {enabled:item.prepaidUnits.enabled,used:item.consumedUnits,assigned:me.some(x=>x.skuPartNumber===sku)};
+      if(!item||!me.length||(appMode&&(!guid.test(item.skuId)||me.some(x=>!guid.test(x.skuId))))||count(item.consumedUnits)===null||count(item.prepaidUnits?.enabled)===null)fail('Lizenzdaten unvollständig');
+      return {enabled:item.prepaidUnits.enabled,used:item.consumedUnits,auth:appMode?'Entra-App':'Azure CLI',assigned:me.some(x=>appMode?x.skuId.toLowerCase()===item.skuId.toLowerCase():x.skuPartNumber===sku)};
     },
     activity:async()=>parseActivity(await read(report,await reports),cfg.upn),
     funding:async()=>parseCredits(await read('/beta/copilot/costManagement/usageReports/fundingUsageRecords?month='+month,await reports),month)
@@ -139,7 +144,7 @@ export function watchCopilot(home){
   async function refresh(){
     try{
       const cfg=JSON.parse(await readFile(join(dir,'copilot.json'),'utf8'));
-      if(!guid.test(cfg.tenant)||!guid.test(cfg.subscription)||typeof cfg.upn!=='string'||!cfg.upn.includes('@'))fail('Konfiguration prüfen');
+      if(!guid.test(cfg.tenant)||(!Object.hasOwn(cfg,'clientId')&&!guid.test(cfg.subscription))||typeof cfg.upn!=='string'||!cfg.upn.includes('@'))fail('Konfiguration prüfen');
       const key=[cfg.tenant,cfg.upn,cfg.subscription].join('|');
       let prior=cfg.snapshot??{};
       try{

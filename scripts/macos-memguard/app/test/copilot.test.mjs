@@ -65,3 +65,24 @@ test('Unavailable credits do not replace the previous dated measurement',async()
   assert.equal(result.funding.credits,7);
   assert.equal(result.funding.month,'2026-11');
 });
+test('App-only uses one login and compares SKU IDs for the configured UPN',async()=>{
+  const cfg={upn:'test+one@example.org',clientId:'app'};
+  const modes=[];
+  const id='12345678-1234-1234-1234-123456789abc';
+  const data=await measure(cfg,{},async(_,app)=>{modes.push(app);return 'app-token';},
+    (path,token)=>collection(path,token,async(url,opts)=>{
+      if(opts.headers.Authorization!=='Bearer app-token')throw Error('wrong token');
+      if(url.pathname==='/v1.0/subscribedSkus')return Response.json({value:[{skuId:id,skuPartNumber:'MICROSOFT_365_COPILOT_FOR_BUSINESS',consumedUnits:1,prepaidUnits:{enabled:1}}]});
+      if(url.pathname==='/v1.0/users/test%2Bone%40example.org')return Response.json({assignedLicenses:[{skuId:id}]});
+      return Response.json({value:[]});
+    }));
+  assert.deepEqual(modes,[true]);
+  assert.equal(data.license.assigned,true);
+  assert.equal(data.license.auth,'Entra-App');
+});
+test('No fallback to delegated login when app auth fails',async()=>{
+  const modes=[];
+  const result=await measure({upn,clientId:''},{},async(_,app)=>{modes.push(app);throw Error('secret');});
+  assert.deepEqual(modes,[true]);
+  assert.ok(result.license.error);
+});

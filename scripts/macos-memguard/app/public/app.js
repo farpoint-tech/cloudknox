@@ -335,7 +335,7 @@ function renderCopilot(data){
   if(data.error)note(data.error,true);
   if(data.pending)note('Microsoft Graph wird abgefragt …');
   if(data.checked)note('Letzter Abrufversuch '+localTime(data.checked));
-  for(const [title,part,right] of [['Lizenz',l,'Lizenzzugriff'],['Nutzung',a,'Reports.Read.All'],['Credits (Beta)',f,'CopilotCostManagement-Reports.Read.All']]){
+  for(const [title,part,right] of [[l?.auth?'Lizenz · '+l.auth:'Lizenz',l,'LicenseAssignment.Read.All'],['Nutzung',a,'Reports.Read.All'],['Credits (Beta)',f,'CopilotCostManagement-Reports.Read.All']]){
     const source=part?.source==='Graph'?'Graph · '+localTime(part.at):part?.date?'Admin Center · '+date(part.date):'Keine Messung';
     const problem=part?.error?' · '+part.error+(part.error==='HTTP 403'?' · '+right+' prüfen':''):'';
     note(title+' · '+source+problem,Boolean(part?.error));
